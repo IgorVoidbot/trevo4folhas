@@ -29,8 +29,17 @@ public class ImportService {
 
   @Transactional(timeout = 5)
   public void fixture(Fixture row) {
+    fixture(row, clock.instant());
+  }
+
+  /** The observation starts before HTTP, so lock waits cannot make an old response look new. */
+  @Transactional(timeout = 5)
+  public void fixture(Fixture row, Instant requestedAt) {
     catalog.beginWrite();
     Instant now = clock.instant();
+    if (requestedAt == null || requestedAt.isAfter(now))
+      throw new SyncFailure("INVALID_OBSERVATION_TIME");
+    Instant observedAt = requestedAt.truncatedTo(java.time.temporal.ChronoUnit.MICROS);
     var p =
         new MapSqlParameterSource()
             .addValue("id", UUID.randomUUID())
@@ -40,16 +49,23 @@ public class ImportService {
             .addValue("away", row.away())
             .addValue("start", Timestamp.from(row.startsAt()))
             .addValue("status", row.status())
-            .addValue("now", Timestamp.from(now));
+            .addValue("now", Timestamp.from(now))
+            .addValue("observed", Timestamp.from(observedAt));
     jdbc.update(
         """
         INSERT INTO public.matches (id,competition,home_team,away_team,match_date,status,source_namespace,external_fixture_id,provider_status,request_attempt_at,last_successful_sync_at,provider_updated_at)
-        VALUES (:id,:competition,:home,:away,:start,:status,'API_FOOTBALL',:external,:status,:now,:now,:now)
+        VALUES (:id,:competition,:home,:away,:start,:status,'API_FOOTBALL',:external,:status,:observed,:now,:observed)
         ON CONFLICT (source_namespace,external_fixture_id) DO NOTHING
         """,
         p);
     UUID id = fixtureId(row.externalId());
     MatchView current = catalog.match(id, true);
+    if (current.providerUpdatedAt() != null && observedAt.isBefore(current.providerUpdatedAt()))
+      return;
+    if (current.providerUpdatedAt() != null
+        && observedAt.equals(current.providerUpdatedAt())
+        && "OPEN".equals(row.status())
+        && !"OPEN".equals(current.providerStatus())) return;
     boolean structural =
         !current.competition().equals(row.competition())
             || !current.homeTeam().equals(row.home())
@@ -81,7 +97,7 @@ public class ImportService {
           away_team=CASE WHEN :conflict THEN away_team ELSE :away END,
           match_date=CASE WHEN :conflict THEN match_date ELSE :start END,
           structural_conflict=:conflict, status=:localStatus, provider_status=:providerStatus,
-          version=version+:increment, request_attempt_at=:now,last_successful_sync_at=:now,provider_updated_at=:now WHERE id=:id
+          version=version+:increment, request_attempt_at=:observed,last_successful_sync_at=:now,provider_updated_at=:observed WHERE id=:id
         """,
         p);
   }
@@ -179,7 +195,17 @@ public class ImportService {
     boolean selectionConflict =
         !selection.displayName().equals(row.selectionName())
             || !selection.selectionCode().equals(row.selectionCode());
-    valid = valid && !regression && !sameTimestampPriceChange && !selectionConflict;
+    boolean replayOfBlockedPrice =
+        !"OPEN".equals(selection.providerStatus())
+            && previous != null
+            && updatedAt != null
+            && !updatedAt.isAfter(previous);
+    valid =
+        valid
+            && !regression
+            && !sameTimestampPriceChange
+            && !selectionConflict
+            && !replayOfBlockedPrice;
     p.addValue("valid", valid).addValue("status", valid ? "OPEN" : "INVALID");
     boolean changed =
         !selection.providerStatus().equals(valid ? "OPEN" : "INVALID")
@@ -190,7 +216,9 @@ public class ImportService {
         UPDATE public.market_selections SET odds=CASE WHEN :valid THEN :odds ELSE odds END,
           provider_status=:status,version=version+:increment,request_attempt_at=:now,
           last_successful_sync_at=CASE WHEN :valid THEN :now ELSE last_successful_sync_at END,
-          provider_updated_at=CASE WHEN :valid THEN :updated ELSE provider_updated_at END WHERE id=:id
+          provider_updated_at=CASE WHEN CAST(:updated AS timestamptz) IS NOT NULL AND CAST(:updated AS timestamptz)<=:now
+            AND (provider_updated_at IS NULL OR :updated>provider_updated_at)
+            THEN :updated ELSE provider_updated_at END WHERE id=:id
         """,
         p);
     jdbc.update(

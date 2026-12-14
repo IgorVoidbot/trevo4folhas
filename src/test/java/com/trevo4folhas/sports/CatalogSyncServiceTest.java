@@ -66,6 +66,7 @@ class CatalogSyncServiceTest {
             });
     assertThat(service.run().outcome()).isEqualTo("COMPLETE");
     assertThat(calls.get()).isEqualTo(3);
+    verify(importer).fixture(any(), eq(now));
     verify(importer, times(6)).offer(any());
     assertThat(quota.read().lastSuccessAt()).isEqualTo(now);
   }

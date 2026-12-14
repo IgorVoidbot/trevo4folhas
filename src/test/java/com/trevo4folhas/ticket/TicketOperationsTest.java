@@ -832,8 +832,8 @@ class TicketOperationsTest {
     importer.fixture(f);
     assertThat(importer.offer(o)).isTrue();
     assertThat(service.confirm(t.id(), actor, confirm(1)).changed()).isFalse();
-    // New independently valid ticket for regression/quarantine and structural conflict.
-    NOW.set(Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS));
+    // Advance monotonically: delayed schedule observations must never move freshness backward.
+    NOW.set(NOW.get().plusSeconds(1));
     var fresh =
         new ProviderMapping.Offer(
             o.fixtureId(),
@@ -875,6 +875,10 @@ class TicketOperationsTest {
             o.updatedAt().minusSeconds(1));
     assertThat(importer.offer(regression)).isFalse();
     assertThat(service.confirm(next.id(), actor, confirm(1)).changed()).isFalse();
+    assertThat(importer.offer(fresh)).isFalse();
+    assertThat(service.confirm(next.id(), actor, confirm(1)).changed()).isFalse();
+    NOW.set(NOW.get().plusSeconds(1));
+    fresh = newerOffer(fresh, NOW.get());
     assertThat(importer.offer(fresh)).isTrue();
     var absent =
         new ProviderMapping.Offer(
@@ -896,6 +900,10 @@ class TicketOperationsTest {
             null);
     assertThat(importer.offer(absent)).isFalse();
     assertThat(service.confirm(next.id(), actor, confirm(1)).changed()).isFalse();
+    assertThat(importer.offer(fresh)).isFalse();
+    assertThat(service.confirm(next.id(), actor, confirm(1)).changed()).isFalse();
+    NOW.set(NOW.get().plusSeconds(1));
+    fresh = newerOffer(fresh, NOW.get());
     assertThat(importer.offer(fresh)).isTrue();
     importer.fixture(
         new ProviderMapping.Fixture(
@@ -909,5 +917,25 @@ class TicketOperationsTest {
     assertThat(service.detail(next.id(), actor).ticket().items().get(0).matchDateSnapshot())
         .isEqualTo(f.startsAt());
     assertThat(service.detail(next.id(), actor).ticket().potentialReturn()).isEqualTo("18.00");
+  }
+
+  private ProviderMapping.Offer newerOffer(ProviderMapping.Offer o, Instant updatedAt) {
+    return new ProviderMapping.Offer(
+        o.fixtureId(),
+        o.bookmakerId(),
+        o.marketId(),
+        o.marketType(),
+        o.marketName(),
+        o.period(),
+        o.line(),
+        o.participant(),
+        o.ruleKey(),
+        o.ruleText(),
+        o.specifiersKey(),
+        o.selectionKey(),
+        o.selectionCode(),
+        o.selectionName(),
+        o.odds(),
+        updatedAt);
   }
 }
