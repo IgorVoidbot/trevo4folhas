@@ -92,6 +92,62 @@ class ImportServiceTest {
   }
 
   @Test
+  void replayCannotReopenQuarantinedPriceEvenAfterLaterInvalidEvidence() throws Exception {
+    importer.fixture(fixture());
+    Offer o = offer();
+    importer.offer(o);
+    Instant rejectedAt = o.updatedAt().plusSeconds(10);
+    assertThat(importer.offer(change(o, o.bookmakerId(), null, rejectedAt))).isFalse();
+    assertThat(importer.offer(o)).isFalse();
+    assertThat(importer.offer(change(o, o.bookmakerId(), o.odds(), rejectedAt))).isFalse();
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT provider_status FROM public.market_selections", String.class))
+        .isEqualTo("INVALID");
+    assertThat(jdbc.queryForObject("SELECT odds FROM public.market_selections", BigDecimal.class))
+        .isEqualByComparingTo(o.odds());
+    assertThat(importer.offer(change(o, o.bookmakerId(), o.odds(), rejectedAt.plusSeconds(1))))
+        .isTrue();
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT provider_status FROM public.market_selections", String.class))
+        .isEqualTo("OPEN");
+  }
+
+  @Test
+  void delayedFixtureResponseCannotUndoLaterSuspensionOrRenewFreshness() throws Exception {
+    Fixture f = fixture();
+    Instant first =
+        Instant.now().minusSeconds(30).truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+    Instant latest = first.plusSeconds(10);
+    importer.fixture(f, first);
+    importer.fixture(
+        new Fixture(f.externalId(), f.competition(), f.home(), f.away(), f.startsAt(), "SUSPENDED"),
+        latest);
+    var before =
+        jdbc.queryForMap(
+            "SELECT provider_status,provider_updated_at,last_successful_sync_at,version FROM public.matches");
+    importer.fixture(f, first);
+    importer.fixture(f, latest);
+    assertThat(
+            jdbc.queryForMap(
+                "SELECT provider_status,provider_updated_at,last_successful_sync_at,version FROM public.matches"))
+        .isEqualTo(before);
+    importer.fixture(f, latest.plusSeconds(1));
+    assertThat(jdbc.queryForObject("SELECT provider_status FROM public.matches", String.class))
+        .isEqualTo("OPEN");
+  }
+
+  @Test
+  void futureOrMissingFixtureObservationRollsBackWithoutCreatingRows() throws Exception {
+    Fixture f = fixture();
+    assertThatThrownBy(() -> importer.fixture(f, Instant.now().plusSeconds(3600)))
+        .isInstanceOf(SyncFailure.class);
+    assertThatThrownBy(() -> importer.fixture(f, null)).isInstanceOf(SyncFailure.class);
+    assertThat(jdbc.queryForObject("SELECT count(*) FROM public.matches", Integer.class)).isZero();
+  }
+
+  @Test
   void duplicatePayloadDoesNotDuplicateOrRenewPriceAndNewOffersRequireCurators() throws Exception {
     Fixture f = fixture();
     Offer o = offer();

@@ -101,6 +101,7 @@ public class CatalogSyncService {
         for (int league : new TreeSet<>(properties.leagueAllowlist()))
           for (int season : new TreeSet<>(properties.seasonAllowlist())) {
             check(deadline, ++pages);
+            Instant requestedAt = clock.instant();
             var fixturePage =
                 provider.fetch(
                     SportsDataProvider.Endpoint.FIXTURES,
@@ -109,7 +110,7 @@ public class CatalogSyncService {
             if (fixturePage.totalPages() != 1) throw new SyncFailure("PAGE_LIMIT");
             for (var fixture : mapping.fixtures(fixturePage.rows())) {
               checkTime(deadline);
-              importer.fixture(fixture);
+              importer.fixture(fixture, requestedAt);
             }
             for (int bookmaker : new TreeSet<>(properties.bookmakerAllowlist()))
               for (int market : new TreeSet<>(properties.marketAllowlist())) {

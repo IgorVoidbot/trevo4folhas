@@ -98,7 +98,7 @@ Dependências liberadas ou bloqueadas:
 
 **Objetivo:** permitir catálogo local multimercado, curadoria e adapter provisório seguro. Dependência: Sprint 0 e contratos técnicos sincronizados.
 
-**Estado: IN_PROGRESS.** S1.01–S1.05 concluídas localmente. S1.06 permanece parcial: amostra autenticada histórica existe, mas faltam odds reais, documentação integral, fluxo de reagendamento aprovado e prova de US-11 com emissão/confirmação. Os subitens técnicos marcados do adapter foram comprovados com fixtures e PostgreSQL, sem declarar homologação externa. Contador de preflight deve ser reconciliado com o de runtime antes de habilitar importação.
+**Estado: IN_PROGRESS.** S1.01–S1.05 concluídas localmente. S1.06 permanece parcial: amostra autenticada histórica existe, mas faltam odds reais, documentação integral, fluxo de reagendamento aprovado e conclusão da homologação real de US-11. A proteção local com emissão/confirmação foi ampliada em [13/12](planning/sprint-1-provider-safety.md). Os subitens técnicos marcados do adapter foram comprovados com fixtures e PostgreSQL, sem declarar homologação externa. Contador de preflight deve ser reconciliado com o de runtime antes de habilitar importação.
 
 **Evidência de continuidade (31/10/2026):** [validação local da Sprint 1](planning/sprint-1-validation.md), com 147 testes aprovados em PostgreSQL 16, checks de assets e limites de homologação do adapter. Esta evidência não encerra os gates de fornecedor/produção nem atualiza o quadro externo.
 
@@ -147,7 +147,11 @@ Dependências liberadas ou bloqueadas:
   - [x] Implementar HTTP backend fora de transações/locks de domínio, mapeamento explícito e upsert idempotente local com locks ordenados.
   - [x] Implementar allowlists, quota global durável, reserva, paginação, limites, backoff/429 e estado parcial seguro.
   - [ ] Implementar relógios independentes, fail-closed, curadoria e preservação de override/reagendamento.
+    - [x] Bloquear replay de preço em quarentena e respostas de agenda atrasadas, com regressões PostgreSQL registradas na [retomada de segurança](planning/sprint-1-provider-safety.md).
+    - [ ] Concluir fluxo administrativo de reagendamento com nova identidade e vínculo explícito de revisão.
   - [ ] Proteger status/disparo admin, host fixo e segredos; testar US-11 com fixtures simuladas rotuladas e, separadamente, registrar evidência real permitida.
+    - [x] Exercitar proteção HTTP, importação, emissão e confirmação com fixtures, incluindo recusa de confirmação após replay e concorrência com suspensão.
+    - [ ] Validar execução real do adapter com odds não vazias e reconciliar quota, documentação e mapeamentos aprovados.
 
 **Entrega/aceite da sprint:** operador gerencia catálogo local e curadoria; adapter é exercitado com evidência distinguindo testes simulados de amostra real. Catálogo público só expõe ofertas elegíveis. Falta de credencial/amostra é blocker declarado, não integração validada; este incremento não prova paridade de produção.
 
